@@ -51,11 +51,16 @@ button,select,input{font:inherit;color:inherit}
 .s.hit{border-color:var(--ok);color:var(--ok)}
 .s.on.hit{color:var(--bg);background:var(--ok)}
 
-#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:var(--bg);border:0;cursor:pointer;z-index:5;transition:opacity .3s}
-#start span{width:84px;height:84px;border-radius:50%;border:1px solid var(--dim);display:grid;place-items:center}
-#start span::after{content:"";width:0;height:0;border-left:18px solid var(--ink);border-top:11px solid transparent;border-bottom:11px solid transparent;margin-left:5px}
-#start em{font-style:normal;color:var(--dim);font-size:15px;max-width:16em;text-align:center}
-#start.hide{opacity:0;pointer-events:none}
+.dial{cursor:pointer}
+#play{position:absolute;inset:0;margin:auto;width:112px;height:112px;border-radius:50%;border:1px solid var(--dim);background:none;display:grid;place-items:center;cursor:pointer;transition:opacity .25s,transform .25s}
+#play::after{content:"";border-left:26px solid var(--ink);border-top:16px solid transparent;border-bottom:16px solid transparent;margin-left:7px}
+#play:active{transform:scale(.95)}
+#live{display:contents}
+body:not(.on) #live>*{opacity:0;pointer-events:none}
+body.on #play{opacity:0;pointer-events:none;transform:scale(.9)}
+#stop{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:none;display:grid;place-items:center;margin-top:14px;cursor:pointer;transition:opacity .2s}
+#stop::after{content:"";width:10px;height:10px;border-radius:2px;background:var(--dim)}
+#msg{position:absolute;bottom:0;left:0;right:0;text-align:center;color:var(--off);font-size:14px}
 </style>
 </head>
 <body>
@@ -65,10 +70,15 @@ button,select,input{font:inherit;color:inherit}
     <label>A4&nbsp;<input id="a4" type="number" inputmode="numeric" value="440" min="415" max="466" aria-label="A4 w Hz">&nbsp;Hz</label>
   </div>
 
-  <div class="dial">
-    <div id="sign"></div>
-    <div id="note" aria-live="polite">–<span id="oct"></span></div>
-    <div id="hint">zagraj strunę</div>
+  <div class="dial" id="dial">
+    <div id="live">
+      <div id="sign"></div>
+      <div id="note" aria-live="polite">–<span id="oct"></span></div>
+      <div id="hint">zagraj strunę</div>
+      <button id="stop" aria-label="Zatrzymaj słuchanie"></button>
+    </div>
+    <button id="play" aria-label="Włącz mikrofon i słuchaj"></button>
+    <div id="msg"></div>
   </div>
 
   <div class="gauge"><div id="ticks"></div><div id="needle"></div></div>
@@ -77,7 +87,6 @@ button,select,input{font:inherit;color:inherit}
   <div id="strings"></div>
 </main>
 
-<button id="start" aria-label="Włącz mikrofon"><span></span><em>Dotknij, aby włączyć mikrofon</em></button>
 
 <script>
 {
@@ -85,7 +94,7 @@ const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','H'];
 const TUNINGS={'E A D G H E':[40,45,50,55,59,64],'Drop D':[38,45,50,55,59,64],'E♭ (½ tonu niżej)':[39,44,49,54,58,63],'Open G':[38,43,50,55,59,62],'DADGAD':[38,45,50,55,57,62],'Chromatycznie':null};
 const $=id=>document.getElementById(id);
 const noteEl=$('note'),signEl=$('sign'),hint=$('hint'),needle=$('needle');
-let tuning=Object.keys(TUNINGS)[0],sel=null,ctx,an,buf,smooth=null,last=0,lastIdx=-1;
+let tuning=Object.keys(TUNINGS)[0],sel=null,ctx,an,buf,stream,raf,on=false,smooth=null,last=0,lastIdx=-1;
 
 try{const t=localStorage.getItem('tune.t');if(t&&t in TUNINGS)tuning=t;const a=localStorage.getItem('tune.a4');if(a)$('a4').value=a}catch(e){}
 
@@ -146,7 +155,7 @@ function show(f){
 }
 
 function idle(){
-  signEl.style.opacity=0;needle.style.opacity=0;noteEl.style.color='var(--ink)';
+  signEl.style.opacity=0;needle.style.opacity=0;noteEl.firstChild.textContent='–';$('oct').textContent='';noteEl.style.color='var(--line)';
   hint.textContent='zagraj strunę';hint.style.color='var(--dim)';
   $('cents').textContent='';$('hz').textContent='';smooth=null;
   if(lastIdx!==-1){lastIdx=-1;drawStrings()}
@@ -156,21 +165,30 @@ function loop(){
   an.getFloatTimeDomainData(buf);
   const f=yin(buf,ctx.sampleRate),now=performance.now();
   if(f>60&&f<1200){last=now;show(f)}else if(now-last>1500&&last)idle();
-  requestAnimationFrame(loop);
+  raf=requestAnimationFrame(loop);
 }
 
-$('start').addEventListener('click',async()=>{
-  const em=$('start').querySelector('em');
+async function start(){
+  $('msg').textContent='';
   try{
-    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
-    ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
-    const src=ctx.createMediaStreamSource(st),hp=ctx.createBiquadFilter();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+    const src=ctx.createMediaStreamSource(stream),hp=ctx.createBiquadFilter();
     hp.type='highpass';hp.frequency.value=55;
     an=ctx.createAnalyser();an.fftSize=4096;buf=new Float32Array(an.fftSize);
     src.connect(hp);hp.connect(an);
-    $('start').classList.add('hide');loop();
-  }catch(e){em.textContent='Brak dostępu do mikrofonu. Zezwól w ustawieniach przeglądarki i dotknij ponownie.'}
-});
+    on=true;last=0;idle();document.body.classList.add('on');loop();
+  }catch(e){$('msg').textContent='Brak dostępu do mikrofonu — zezwól w ustawieniach przeglądarki.'}
+}
+function stop(){
+  on=false;cancelAnimationFrame(raf);
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  if(ctx)ctx.suspend();
+  idle();document.body.classList.remove('on');
+}
+$('play').addEventListener('click',e=>{e.stopPropagation();start()});
+$('stop').addEventListener('click',e=>{e.stopPropagation();stop()});
+$('dial').addEventListener('click',()=>{if(on)stop()});
 }
 </script>
 </body>
