@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Tune</title>
+<title>Guitar Tone</title>
 <meta name="theme-color" content="#11131c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Tune">
+<meta name="apple-mobile-web-app-title" content="Guitar Tone">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -26,9 +26,12 @@ button,select,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--ok);outline-offset:3px}
 
 .top{display:flex;justify-content:space-between;gap:8px}
-.top select,.top input{appearance:none;-webkit-appearance:none;background:none;border:0;color:var(--dim);font-size:16px;padding:6px 0;min-height:36px}
-.top input{width:4.2em;text-align:right}
-.top label{display:flex;align-items:center;color:var(--dim)}
+.pill{display:flex;align-items:center;gap:6px;height:40px;padding:0 14px;border-radius:20px;background:#1b1e2b;color:var(--ink);font-size:16px;position:relative}
+.pill select,.pill input{appearance:none;-webkit-appearance:none;background:none;border:0;font-size:16px;padding:0;height:40px;color:var(--ink)}
+.pill select{padding-right:18px}
+.pill.sel::after{content:"";position:absolute;right:15px;top:16px;width:6px;height:6px;border-right:1.5px solid var(--dim);border-bottom:1.5px solid var(--dim);transform:rotate(45deg);pointer-events:none}
+.pill input{width:3.1em;text-align:right;font-variant-numeric:tabular-nums}
+.pill small{color:var(--dim);font-size:14px}
 
 .dial{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;position:relative}
 #note{font-size:clamp(120px,40vw,176px);font-weight:200;line-height:.9;letter-spacing:-.04em;display:flex;align-items:flex-start;transition:color .2s}
@@ -51,33 +54,38 @@ button,select,input{font:inherit;color:inherit}
 .s.hit{border-color:var(--ok);color:var(--ok)}
 .s.on.hit{color:var(--bg);background:var(--ok)}
 
-.dial{cursor:pointer}
-#play{position:absolute;inset:0;margin:auto;width:112px;height:112px;border-radius:50%;border:1px solid var(--dim);background:none;display:grid;place-items:center;cursor:pointer;transition:opacity .25s,transform .25s}
-#play::after{content:"";border-left:26px solid var(--ink);border-top:16px solid transparent;border-bottom:16px solid transparent;margin-left:7px}
-#play:active{transform:scale(.95)}
-#live{display:contents}
-body:not(.on) #live>*{opacity:0;pointer-events:none}
-body.on #play{opacity:0;pointer-events:none;transform:scale(.9)}
-#stop{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:none;display:grid;place-items:center;margin-top:14px;cursor:pointer;transition:opacity .2s}
-#stop::after{content:"";width:10px;height:10px;border-radius:2px;background:var(--dim)}
-#msg{position:absolute;bottom:0;left:0;right:0;text-align:center;color:var(--off);font-size:14px}
+#stage{position:relative;width:100%;height:clamp(140px,44vw,190px);display:flex;align-items:center;justify-content:center}
+#brand{position:absolute;font-size:44px;font-weight:200;letter-spacing:-.01em;transition:opacity .3s}
+#brand b{font-weight:200;color:var(--ok)}
+#live{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transition:opacity .3s}
+body:not(.on) #live,body:not(.on) #hint{opacity:0}
+body.on #brand{opacity:0}
+#hint{transition:opacity .3s,color .2s}
+#toggle{width:64px;height:64px;border-radius:50%;border:1px solid var(--dim);background:none;display:grid;place-items:center;margin-top:22px;cursor:pointer;transition:transform .15s,border-color .2s}
+#toggle:active{transform:scale(.94)}
+#toggle::after{content:"";border-left:17px solid var(--ink);border-top:10px solid transparent;border-bottom:10px solid transparent;margin-left:5px}
+body.on #toggle{border-color:var(--line)}
+body.on #toggle::after{border:0;width:16px;height:16px;border-radius:3px;background:var(--ink);margin:0}
+#msg{height:1.4em;margin-top:8px;text-align:center;color:var(--off);font-size:14px}
 </style>
 </head>
 <body>
 <main>
   <div class="top">
-    <select id="tuning" aria-label="Strój"></select>
-    <label>A4&nbsp;<input id="a4" type="number" inputmode="numeric" value="440" min="415" max="466" aria-label="A4 w Hz">&nbsp;Hz</label>
+    <label class="pill sel"><select id="tuning" aria-label="Strój"></select></label>
+    <label class="pill"><small>A4</small><input id="a4" type="number" inputmode="numeric" value="440" min="415" max="466" aria-label="A4 w Hz"><small>Hz</small></label>
   </div>
 
-  <div class="dial" id="dial">
-    <div id="live">
-      <div id="sign"></div>
-      <div id="note" aria-live="polite">–<span id="oct"></span></div>
-      <div id="hint">zagraj strunę</div>
-      <button id="stop" aria-label="Zatrzymaj słuchanie"></button>
+  <div class="dial">
+    <div id="stage">
+      <div id="brand">Guitar <b>Tone</b></div>
+      <div id="live">
+        <div id="sign"></div>
+        <div id="note" aria-live="polite">–<span id="oct"></span></div>
+      </div>
     </div>
-    <button id="play" aria-label="Włącz mikrofon i słuchaj"></button>
+    <div id="hint">zagraj strunę</div>
+    <button id="toggle" aria-label="Słuchaj / zatrzymaj"></button>
     <div id="msg"></div>
   </div>
 
@@ -91,7 +99,7 @@ body.on #play{opacity:0;pointer-events:none;transform:scale(.9)}
 <script>
 {
 const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','H'];
-const TUNINGS={'E A D G H E':[40,45,50,55,59,64],'Drop D':[38,45,50,55,59,64],'E♭ (½ tonu niżej)':[39,44,49,54,58,63],'Open G':[38,43,50,55,59,62],'DADGAD':[38,45,50,55,57,62],'Chromatycznie':null};
+const TUNINGS={'Standard':[40,45,50,55,59,64],'Drop D':[38,45,50,55,59,64],'E♭ (½ tonu niżej)':[39,44,49,54,58,63],'Open G':[38,43,50,55,59,62],'DADGAD':[38,45,50,55,57,62],'Chromatycznie':null};
 const $=id=>document.getElementById(id);
 const noteEl=$('note'),signEl=$('sign'),hint=$('hint'),needle=$('needle');
 let tuning=Object.keys(TUNINGS)[0],sel=null,ctx,an,buf,stream,raf,on=false,smooth=null,last=0,lastIdx=-1;
@@ -186,9 +194,7 @@ function stop(){
   if(ctx)ctx.suspend();
   idle();document.body.classList.remove('on');
 }
-$('play').addEventListener('click',e=>{e.stopPropagation();start()});
-$('stop').addEventListener('click',e=>{e.stopPropagation();stop()});
-$('dial').addEventListener('click',()=>{if(on)stop()});
+$('toggle').addEventListener('click',()=>on?stop():start());
 }
 </script>
 </body>
