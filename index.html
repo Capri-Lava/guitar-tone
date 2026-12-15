@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stroik do gitary</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14110f;--panel:#1f1a17;--ink:#f3ece4;--dim:#9c8f84;--ok:#5fd38a;--lo:#ffb347;--hi:#ff6b5b;--wood:#8a5a34}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+main{width:100%;max-width:560px;padding:20px 16px 40px}
+h1{font-size:22px;font-weight:600;margin:0 0 16px;color:var(--dim)}
+#stage{background:radial-gradient(circle at 50% 30%,#2a221d,var(--panel));border-radius:24px;padding:24px 16px;text-align:center;border:1px solid #2e2621}
+#sign{font-size:clamp(110px,34vw,170px);font-weight:800;line-height:1;height:1em;transition:color .15s}
+#note{font-size:56px;font-weight:800;line-height:1}
+#note sub{font-size:22px;color:var(--dim);font-weight:600}
+#hint{font-size:18px;font-weight:600;min-height:1.6em;margin-top:6px}
+#meter{position:relative;height:44px;margin:22px 4px 6px;background:linear-gradient(90deg,var(--hi) 0,#3a2f29 30%,#3a2f29 45%,var(--ok) 50%,#3a2f29 55%,#3a2f29 70%,var(--hi) 100%);border-radius:22px;opacity:.9}
+#needle{position:absolute;top:-6px;bottom:-6px;width:6px;margin-left:-3px;left:50%;background:var(--ink);border-radius:3px;box-shadow:0 0 12px #000;transition:left .08s linear}
+.scale{display:flex;justify-content:space-between;font-size:13px;color:var(--dim);padding:0 4px}
+#freq{font-size:14px;color:var(--dim);margin-top:10px}
+#start{display:block;width:100%;margin:18px 0;padding:16px;font:600 18px Archivo,sans-serif;background:var(--wood);color:#fff;border:0;border-radius:14px;cursor:pointer}
+#start:focus-visible,.str:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--lo);outline-offset:2px}
+#strings{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.str{min-height:48px;border-radius:10px;border:1px solid #3a2f29;background:var(--panel);color:var(--ink);font:600 16px Archivo,sans-serif;cursor:pointer}
+.str.on{background:var(--ink);color:var(--bg)}
+.str.auto{border-color:var(--ok)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px;color:var(--dim);font-size:15px}
+select,input{font:16px Archivo,sans-serif;background:var(--panel);color:var(--ink);border:1px solid #3a2f29;border-radius:8px;padding:8px}
+input{width:80px}
+#err{color:var(--hi);font-size:15px;margin-top:8px}
+footer{font-size:13px;color:var(--dim);margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>Stroik do gitary</h1>
+
+<section id="stage">
+  <div id="sign" aria-live="polite">·</div>
+  <div id="note">–</div>
+  <div id="hint">Naciśnij „Włącz mikrofon” i szarpnij strunę</div>
+  <div id="meter"><div id="needle"></div></div>
+  <div class="scale"><span>−50</span><span>−25</span><span>0</span><span>+25</span><span>+50 centów</span></div>
+  <div id="freq">&nbsp;</div>
+</section>
+
+<button id="start">Włącz mikrofon</button>
+<div id="err"></div>
+
+<div id="strings"></div>
+<div class="row">
+  <label>Tryb: <select id="mode"><option value="auto">automatycznie</option><option value="fixed">wybrana struna</option><option value="chrom">chromatycznie</option></select></label>
+  <label>Strój: <select id="tuning"></select></label>
+  <label>A4 = <input id="a4" type="number" inputmode="numeric" value="440" min="415" max="466"> Hz</label>
+</div>
+<footer>„+” znaczy: dźwięk za niski — podciągnij strunę. „−” znaczy: za wysoki — popuść. Zielone „OK” w granicach ±4 centów.</footer>
+</main>
+
+<script>
+{
+const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','H'];
+const TUNINGS={
+  'Standard (E A D G H E)':[40,45,50,55,59,64],
+  'Drop D':[38,45,50,55,59,64],
+  'Pół tonu niżej':[39,44,49,54,58,63],
+  'Open G':[38,43,50,55,59,62],
+  'DADGAD':[38,45,50,55,57,62]
+};
+const $=id=>document.getElementById(id);
+const sign=$('sign'),noteEl=$('note'),hint=$('hint'),needle=$('needle'),freqEl=$('freq');
+let tuning=Object.keys(TUNINGS)[0],sel=0,ctx,an,buf,smooth=null,lastHeard=0;
+
+$('tuning').innerHTML=Object.keys(TUNINGS).map(k=>`<option>${k}</option>`).join('');
+const a4=()=>+$('a4').value||440;
+const midiFreq=m=>a4()*Math.pow(2,(m-69)/12);
+const nm=m=>NAMES[m%12]+'<sub>'+(Math.floor(m/12)-1)+'</sub>';
+
+function drawStrings(active){
+  $('strings').innerHTML=TUNINGS[tuning].map((m,i)=>
+    `<button class="str${$('mode').value==='fixed'&&i===sel?' on':''}${active===i?' auto':''}" data-i="${i}">${NAMES[m%12]}${Math.floor(m/12)-1}</button>`).join('');
+}
+$('strings').addEventListener('click',e=>{
+  const b=e.target.closest('.str');if(!b)return;
+  sel=+b.dataset.i;$('mode').value='fixed';drawStrings();
+});
+$('tuning').addEventListener('change',e=>{tuning=e.target.value;drawStrings()});
+$('mode').addEventListener('change',()=>drawStrings());
+drawStrings();
+
+// YIN pitch detection
+function yin(x,sr){
+  const W=Math.floor(x.length/2),tMin=Math.floor(sr/1000),tMax=Math.min(W-1,Math.floor(sr/60));
+  const d=new Float32Array(tMax+1);
+  let rms=0;for(let i=0;i<x.length;i++)rms+=x[i]*x[i];
+  rms=Math.sqrt(rms/x.length);if(rms<0.01)return -1;
+  for(let t=1;t<=tMax;t++){let s=0;for(let i=0;i<W;i++){const v=x[i]-x[i+t];s+=v*v}d[t]=s}
+  let run=0;d[0]=1;
+  for(let t=1;t<=tMax;t++){run+=d[t];d[t]=run?d[t]*t/run:1}
+  let tau=-1;
+  for(let t=tMin;t<=tMax;t++){
+    if(d[t]<0.12){while(t+1<=tMax&&d[t+1]<d[t])t++;tau=t;break}
+  }
+  if(tau<0)return -1;
+  const a=d[tau-1]??d[tau],b=d[tau],c=d[tau+1]??d[tau];
+  const den=a+c-2*b,shift=den?(a-c)/(2*den):0;
+  return sr/(tau+shift);
+}
+
+function show(f){
+  const mode=$('mode').value,strs=TUNINGS[tuning];
+  let target,idx=null;
+  const midi=69+12*Math.log2(f/a4());
+  if(mode==='chrom')target=Math.round(midi);
+  else if(mode==='fixed'){idx=sel;target=strs[sel]}
+  else{idx=0;let best=1e9;strs.forEach((m,i)=>{const dd=Math.abs(midi-m);if(dd<best){best=dd;idx=i}});target=strs[idx]}
+  const cents=1200*Math.log2(f/midiFreq(target));
+  smooth=smooth==null||Math.abs(cents-smooth)>40?cents:smooth*0.7+cents*0.3;
+  const c=smooth,cl=Math.max(-50,Math.min(50,c));
+  needle.style.left=(50+cl)+'%';
+  noteEl.innerHTML=nm(target);
+  freqEl.textContent=f.toFixed(1)+' Hz  ·  cel '+midiFreq(target).toFixed(1)+' Hz  ·  '+(c>0?'+':'')+c.toFixed(0)+' ct';
+  if(Math.abs(c)<=4){sign.textContent='OK';sign.style.color='var(--ok)';hint.textContent='Nastrojone';hint.style.color='var(--ok)'}
+  else if(c<0){sign.textContent='+';sign.style.color=c<-15?'var(--hi)':'var(--lo)';hint.textContent='Za nisko — podciągnij';hint.style.color=sign.style.color}
+  else{sign.textContent='−';sign.style.color=c>15?'var(--hi)':'var(--lo)';hint.textContent='Za wysoko — popuść';hint.style.color=sign.style.color}
+  if(mode!=='chrom')drawStrings(idx);
+}
+
+function loop(){
+  an.getFloatTimeDomainData(buf);
+  const f=yin(buf,ctx.sampleRate);
+  const now=performance.now();
+  if(f>60&&f<1200){lastHeard=now;show(f)}
+  else if(now-lastHeard>1500){sign.textContent='·';sign.style.color='var(--dim)';hint.textContent='Słucham…';hint.style.color='var(--dim)';smooth=null}
+  requestAnimationFrame(loop);
+}
+
+$('start').addEventListener('click',async()=>{
+  $('err').textContent='';
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    await ctx.resume();
+    const src=ctx.createMediaStreamSource(stream);
+    const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=55;
+    an=ctx.createAnalyser();an.fftSize=4096;buf=new Float32Array(an.fftSize);
+    src.connect(hp);hp.connect(an);
+    $('start').style.display='none';hint.textContent='Słucham…';
+    loop();
+  }catch(e){
+    $('err').textContent='Brak dostępu do mikrofonu. Strona musi być otwarta przez https:// (albo z dysku w Chrome) i trzeba zezwolić na mikrofon. ('+e.name+')';
+  }
+});
+}
+</script>
+</body>
+</html>
